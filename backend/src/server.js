@@ -1,21 +1,44 @@
-// Sobe o servidor Express e o agendador de relatórios.
+
 const env = require('./config/env');
 const logger = require('./config/logger');
 const app = require('./app');
 const agendador = require('./services/agendador');
 const db = require('./config/db');
 
-const servidor = app.listen(env.PORTA, () => {
-  logger.info(`API do Painel Gerencial em http://localhost:${env.PORTA} (auth: ${env.AUTH_MODO}, IA: ${env.IA_PROVEDOR})`);
+const servidor = app.listen(env.PORTA, '0.0.0.0', () => {
+  logger.info(
+    `API iniciada na porta ${env.PORTA} (auth: ${env.AUTH_MODO}, IA: ${env.IA_PROVEDOR})`
+  );
 });
+
 const timer = agendador.iniciar();
 
-async function desligar() {
+let encerrando = false;
+
+async function desligar(sinal) {
+  if (encerrando) return;
+  encerrando = true;
+
+  logger.info({ sinal }, 'Encerrando servidor...');
+
   clearInterval(timer);
-  servidor.close(async () => {
-    await db.encerrar();
-    process.exit(0);
+
+  servidor.close(async (erro) => {
+    if (erro) {
+      logger.error({ err: erro }, 'Erro ao encerrar servidor.');
+      process.exitCode = 1;
+    }
+
+    try {
+      await db.encerrar();
+    } catch (erroBanco) {
+      logger.error({ err: erroBanco }, 'Erro ao encerrar conexões do banco.');
+      process.exitCode = 1;
+    }
+
+    process.exit();
   });
 }
-process.on('SIGINT', desligar);
-process.on('SIGTERM', desligar);
+
+process.on('SIGINT', () => desligar('SIGINT'));
+process.on('SIGTERM', () => desligar('SIGTERM'));
