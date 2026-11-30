@@ -21,7 +21,8 @@ async function desligar(sinal) {
 
   logger.info({ sinal }, 'Encerrando servidor...');
 
-  clearInterval(timer);
+  clearTimeout(timer.inicio);
+  clearInterval(timer.intervalo);
 
   servidor.close(async (erro) => {
     if (erro) {
@@ -32,7 +33,10 @@ async function desligar(sinal) {
     try {
       await db.encerrar();
     } catch (erroBanco) {
-      logger.error({ err: erroBanco }, 'Erro ao encerrar conexões do banco.');
+      logger.error(
+        { err: erroBanco },
+        'Erro ao encerrar conexões do banco.'
+      );
       process.exitCode = 1;
     }
 
