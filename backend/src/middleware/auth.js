@@ -1,12 +1,20 @@
-// Autenticação (PDF 3.3). Valida o token Bearer e coloca req.usuario = { id, nome, perfil }.
-//  - AUTH_MODO=oidc: token emitido pelo provedor corporativo (SSO). Valida
-//    assinatura RS256 com a chave pública, emissor e audiência.
-//  - AUTH_MODO=dev:  token HS256 emitido por POST /api/auth/dev-login.
-//    [PREMISSA] Só para desenvolvimento e apresentação; bloqueado em produção (config/env.js).
+
 const jwt = require('jsonwebtoken');
 const env = require('../config/env');
 const { PERFIS } = require('../config/permissoes');
 const { naoAutenticado, acessoNegado } = require('../utils/erros');
+
+function obterSegredo() {
+  if (env.AUTH_MODO === 'local') {
+    return env.JWT_SEGREDO_APP;
+  }
+
+  if (env.AUTH_MODO === 'dev') {
+    return env.JWT_SEGREDO_DEV || 'segredo-dev';
+  }
+
+  return null;
+}
 
 function verificarToken(token) {
   if (env.AUTH_MODO === 'oidc') {
@@ -16,31 +24,92 @@ function verificarToken(token) {
       audience: env.OIDC_AUDIENCIA,
     });
   }
-  return jwt.verify(token, env.JWT_SEGREDO_DEV, { algorithms: ['HS256'] });
+
+  const segredo = obterSegredo();
+
+  if (!segredo) {
+    throw new Error('Segredo de autenticação não configurado.');
+  }
+
+  return jwt.verify(token, segredo, {
+    algorithms: ['HS256'],
+  });
 }
 
 function autenticar(req, _res, next) {
   const cabecalho = req.headers.authorization || '';
   const [tipo, token] = cabecalho.split(' ');
-  if (tipo !== 'Bearer' || !token) return next(naoAutenticado('Token não informado.'));
+
+  if (tipo !== 'Bearer' || !token) {
+    return next(naoAutenticado('Token não informado.'));
+  }
+
   let claims;
+
   try {
     claims = verificarToken(token);
   } catch {
     return next(naoAutenticado());
   }
+
   const perfil = claims[env.OIDC_CLAIM_PERFIL];
-  if (!PERFIS.includes(perfil)) return next(acessoNegado('Usuário sem perfil de acesso ao Painel.'));
-  req.usuario = { id: claims.sub, nome: claims.name || claims.sub, perfil };
+
+  if (!PERFIS.includes(perfil)) {
+    return next(acessoNegado('Usuário sem perfil de acesso ao Painel.'));
+  }
+
+  req.usuario = {
+    id: claims.sub,
+    nome: claims.name || claims.sub,
+    perfil,
+  };
+
   return next();
 }
 
-/** Emite token de desenvolvimento. */
+/** Emite token somente para o login de desenvolvimento. */
 function emitirTokenDev(usuario, perfil) {
-  return jwt.sign({ sub: usuario, name: usuario, [env.OIDC_CLAIM_PERFIL]: perfil }, env.JWT_SEGREDO_DEV, {
-    algorithm: 'HS256',
-    expiresIn: '8h',
-  });
+  if (env.AUTH_MODO !== 'dev') {
+    throw new Error('Login de desenvolvimento desativado.');
+  }
+
+  return jwt.sign(
+    {
+      sub: usuario,
+      name: usuario,
+      [env.OIDC_CLAIM_PERFIL]: perfil,
+    },
+    obterSegredo(),
+    {
+      algorithm: 'HS256',
+      expiresIn: '8h',
+    }
+  );
 }
 
-module.exports = { autenticar, emitirTokenDev };
+/** Emite token para usuários cadastrados no sistema. */
+function emitirTokenApp(usuario) {
+  if (env.AUTH_MODO !== 'local' || !env.JWT_SEGREDO_APP) {
+    throw new Error('Autenticação local não configurada.');
+  }
+
+  return jwt.sign(
+    {
+      sub: String(usuario.id),
+      name: usuario.nome,
+      email: usuario.email,
+      [env.OIDC_CLAIM_PERFIL]: usuario.perfil,
+    },
+    env.JWT_SEGREDO_APP,
+    {
+      algorithm: 'HS256',
+      expiresIn: '8h',
+    }
+  );
+}
+
+module.exports = {
+  autenticar,
+  emitirTokenDev,
+  emitirTokenApp,
+};
