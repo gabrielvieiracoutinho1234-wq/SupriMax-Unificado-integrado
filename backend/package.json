@@ -4,14 +4,16 @@
   "description": "API do Painel Gerencial Web com IA (BI Modular)",
   "main": "src/server.js",
   "private": true,
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
-    "start": "node --env-file=.env src/server.js",
-    "dev": "node --env-file=.env --watch src/server.js",
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
     "db:schema": "psql \"$DATABASE_URL\" -f db/schema.sql",
     "db:seed": "psql \"$DATABASE_URL\" -f db/seed.sql",
-    "test": "node --test \"tests/**/*.test.js\"",
-    "test:unit": "node --test \"tests/unit/*.test.js\""
+    "test": "node --test tests",
+    "test:unit": "node --test tests/unit"
   },
   "dependencies": {
     "cors": "^2.8.5",
