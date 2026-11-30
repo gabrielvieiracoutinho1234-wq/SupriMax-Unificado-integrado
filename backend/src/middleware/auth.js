@@ -1,8 +1,12 @@
-
 const jwt = require('jsonwebtoken');
 const env = require('../config/env');
+const db = require('../config/db');
+
 const { PERFIS } = require('../config/permissoes');
-const { naoAutenticado, acessoNegado } = require('../utils/erros');
+const {
+  naoAutenticado,
+  acessoNegado,
+} = require('../utils/erros');
 
 function obterSegredo() {
   if (env.AUTH_MODO === 'local') {
@@ -36,18 +40,22 @@ function verificarToken(token) {
   });
 }
 
-function autenticar(req, _res, next) {
+async function autenticar(req, _res, next) {
   const cabecalho = req.headers.authorization || '';
-  const [tipo, token] = cabecalho.split(' ');
+  const partes = cabecalho.split(' ');
 
-  if (tipo !== 'Bearer' || !token) {
+  if (
+    partes.length !== 2 ||
+    partes[0] !== 'Bearer' ||
+    !partes[1]
+  ) {
     return next(naoAutenticado('Token não informado.'));
   }
 
   let claims;
 
   try {
-    claims = verificarToken(token);
+    claims = verificarToken(partes[1]);
   } catch {
     return next(naoAutenticado());
   }
@@ -58,16 +66,52 @@ function autenticar(req, _res, next) {
     return next(acessoNegado('Usuário sem perfil de acesso ao Painel.'));
   }
 
+  // Autenticação local: consulta a conta no banco em toda requisição.
+  if (env.AUTH_MODO === 'local') {
+    try {
+      const usuarios = await db.consultar(
+        `SELECT id, nome, email, perfil, administrador, ativo
+         FROM usuarios
+         WHERE id = $1 AND ativo = TRUE`,
+        [claims.sub]
+      );
+
+      if (!usuarios.length) {
+        return next(naoAutenticado('Conta inativa ou inexistente.'));
+      }
+
+      const usuario = usuarios[0];
+
+      if (!PERFIS.includes(usuario.perfil)) {
+        return next(acessoNegado('Perfil de usuário inválido.'));
+      }
+
+      req.usuario = {
+        id: usuario.id,
+        nome: usuario.nome,
+        email: usuario.email,
+        perfil: usuario.perfil,
+        administrador: usuario.administrador,
+      };
+
+      return next();
+    } catch (erro) {
+      return next(erro);
+    }
+  }
+
+  // Desenvolvimento e autenticação OIDC.
   req.usuario = {
     id: claims.sub,
     nome: claims.name || claims.sub,
+    email: claims.email || null,
     perfil,
+    administrador: false,
   };
 
   return next();
 }
 
-/** Emite token somente para o login de desenvolvimento. */
 function emitirTokenDev(usuario, perfil) {
   if (env.AUTH_MODO !== 'dev') {
     throw new Error('Login de desenvolvimento desativado.');
@@ -87,7 +131,6 @@ function emitirTokenDev(usuario, perfil) {
   );
 }
 
-/** Emite token para usuários cadastrados no sistema. */
 function emitirTokenApp(usuario) {
   if (env.AUTH_MODO !== 'local' || !env.JWT_SEGREDO_APP) {
     throw new Error('Autenticação local não configurada.');
