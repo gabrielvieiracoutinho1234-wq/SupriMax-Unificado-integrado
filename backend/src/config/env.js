@@ -1,5 +1,4 @@
 
-// Lê variáveis de ambiente.
 const num = (v, padrao) =>
   v === undefined || v === '' ? padrao : Number(v);
 
@@ -22,10 +21,8 @@ const env = {
     process.env.AUTH_MODO ||
     (NODE_ENV === 'production' ? 'local' : 'dev'),
 
-  // Segredo exclusivo dos tokens de autenticação em produção.
   JWT_SEGREDO_APP: process.env.JWT_SEGREDO_APP,
-
-  // Segredo usado somente no ambiente de desenvolvimento.
+  ADMIN_SETUP_TOKEN: process.env.ADMIN_SETUP_TOKEN,
   JWT_SEGREDO_DEV: process.env.JWT_SEGREDO_DEV,
 
   OIDC_EMISSOR: process.env.OIDC_EMISSOR,
@@ -59,17 +56,21 @@ if (NODE_ENV === 'production') {
     throw new Error('AUTH_MODO=dev não é permitido em produção.');
   }
 
-  if (env.AUTH_MODO === 'local' &&
-      (!env.JWT_SEGREDO_APP || env.JWT_SEGREDO_APP.length < 32)) {
+  if (
+    env.AUTH_MODO === 'local' &&
+    (!env.JWT_SEGREDO_APP || env.JWT_SEGREDO_APP.length < 32)
+  ) {
     throw new Error(
       'Configure JWT_SEGREDO_APP com pelo menos 32 caracteres.'
     );
   }
 
-  if (env.AUTH_MODO === 'oidc' &&
-      (!env.OIDC_EMISSOR ||
-       !env.OIDC_AUDIENCIA ||
-       !env.OIDC_CHAVE_PUBLICA_PEM)) {
+  if (
+    env.AUTH_MODO === 'oidc' &&
+    (!env.OIDC_EMISSOR ||
+      !env.OIDC_AUDIENCIA ||
+      !env.OIDC_CHAVE_PUBLICA_PEM)
+  ) {
     throw new Error('Configuração OIDC incompleta.');
   }
 }
